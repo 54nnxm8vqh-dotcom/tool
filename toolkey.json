@@ -1,64 +1,44 @@
- // Shadowrocket – Tua nhanh thời gian chờ trên link rút gọn
-// Lưu ý: Đảm bảo bật MITM và hostname đã được thêm vào
-
 let body = $response.body;
-if (!body) {
-    $done({});
-    return;
-}
 
-// Hàm đệ quy xử lý JSON, trả về true nếu có sửa
-function modifyJSON(obj) {
-    let changed = false;
-    if (Array.isArray(obj)) {
-        for (let i = 0; i < obj.length; i++) {
-            if (modifyJSON(obj[i])) changed = true;
-        }
-    } else if (obj !== null && typeof obj === 'object') {
-        for (let key in obj) {
-            if (!obj.hasOwnProperty(key)) continue;
-            let val = obj[key];
-            // Nếu key chứa từ khóa thời gian và value là số dương → set 0
-            if (typeof val === 'number' && /(?:^|_)(?:sec|second|time|wait|countdown|timer|duration|remaining)(?:$|_)/i.test(key)) {
-                if (val > 0) {
-                    obj[key] = 0;
-                    changed = true;
-                }
-            } else if (typeof val === 'object' && val !== null) {
-                if (modifyJSON(val)) changed = true;
-            }
-        }
+if (body) {
+    // Đoạn script nội trú sẽ được tiêm vào trang web (Tăng tốc x20)
+    const injectedScript = `
+    <script>
+        (function() {
+            const speedMultiplier = 20; // Hệ số nhân thời gian (x20)
+
+            // Ghi đè hàm setTimeout
+            const originalSetTimeout = window.setTimeout;
+            window.setTimeout = function(callback, delay) {
+                return originalSetTimeout(callback, delay / speedMultiplier);
+            };
+
+            // Ghi đè hàm setInterval
+            const originalSetInterval = window.setInterval;
+            window.setInterval = function(callback, delay) {
+                return originalSetInterval(callback, delay / speedMultiplier);
+            };
+
+            // Ghi đè hàm Date.now (dành cho các trang tính thời gian qua timestamp)
+            const originalDateNow = Date.now;
+            const startTime = originalDateNow();
+            Date.now = function() {
+                const elapsed = originalDateNow() - startTime;
+                return startTime + (elapsed * speedMultiplier);
+            };
+        })();
+    </script>
+    `;
+
+    // Chèn script vào ngay sau thẻ <head> (ưu tiên) hoặc <body> của HTML
+    if (body.includes('<head>')) {
+        body = body.replace('<head>', '<head>' + injectedScript);
+    } else if (body.includes('<html')) {
+        body = body.replace(/<html[^>]*>/i, '$&' + injectedScript);
     }
-    return changed;
-}
 
-// Thử xử lý JSON
-let modified = false;
-try {
-    let obj = JSON.parse(body);
-    modified = modifyJSON(obj);
-    if (modified) {
-        $done({ body: JSON.stringify(obj) });
-        return;
-    }
-} catch (e) {
-    // Không phải JSON, tiếp tục xử lý text
-}
-
-// Xử lý text: thay thế số giây (ví dụ "10 seconds" → "0 seconds")
-let newBody = body;
-let changedText = false;
-newBody = newBody.replace(/\b(\d+)\s*(second|sec|s)\b/gi, (match, num, unit) => {
-    let n = parseInt(num, 10);
-    if (n > 2) {  // Chỉ thay số lớn hơn 2 để tránh ảnh hưởng xấu
-        changedText = true;
-        return '0 ' + unit;
-    }
-    return match;
-});
-
-if (changedText) {
-    $done({ body: newBody });
+    $done({ body });
 } else {
+    // Nếu không có nội dung body, bỏ qua không làm gì cả
     $done({});
-}- 
+}
