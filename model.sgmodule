@@ -1,0 +1,9 @@
+#!name=Bypass Shortlink Timer x20
+#!desc=Tăng tốc độ thời gian đếm ngược trên trình duyệt lên 20 lần để lách qua các trang rút gọn link.
+#!author=Scofield
+
+[Script]
+bypass_timer = type=http-response, pattern=^https?:\/\/.*, requires-body=1, max-size=0, script-path=
+
+[MITM]
+hostname = %APPEND% *
