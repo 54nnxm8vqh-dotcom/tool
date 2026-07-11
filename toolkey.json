@@ -1,44 +1,76 @@
+// skip_wait_x20.js
+// Tăng tốc bộ đếm thời gian lên 20 lần (hoặc hệ số tùy chỉnh)
+
+let args = $argument ? JSON.parse($argument) : {};
+let multiplier = args.speed_multiplier || 20; // mặc định 20
+
 let body = $response.body;
+if (!body) {
+    $done({});
+    return;
+}
 
-if (body) {
-    // Đoạn script nội trú sẽ được tiêm vào trang web (Tăng tốc x20)
-    const injectedScript = `
-    <script>
-        (function() {
-            const speedMultiplier = 20; // Hệ số nhân thời gian (x20)
-
-            // Ghi đè hàm setTimeout
-            const originalSetTimeout = window.setTimeout;
-            window.setTimeout = function(callback, delay) {
-                return originalSetTimeout(callback, delay / speedMultiplier);
-            };
-
-            // Ghi đè hàm setInterval
-            const originalSetInterval = window.setInterval;
-            window.setInterval = function(callback, delay) {
-                return originalSetInterval(callback, delay / speedMultiplier);
-            };
-
-            // Ghi đè hàm Date.now (dành cho các trang tính thời gian qua timestamp)
-            const originalDateNow = Date.now;
-            const startTime = originalDateNow();
-            Date.now = function() {
-                const elapsed = originalDateNow() - startTime;
-                return startTime + (elapsed * speedMultiplier);
-            };
-        })();
-    </script>
-    `;
-
-    // Chèn script vào ngay sau thẻ <head> (ưu tiên) hoặc <body> của HTML
-    if (body.includes('<head>')) {
-        body = body.replace('<head>', '<head>' + injectedScript);
-    } else if (body.includes('<html')) {
-        body = body.replace(/<html[^>]*>/i, '$&' + injectedScript);
+// Xử lý JSON: tìm tất cả số giây và chia cho multiplier
+function processJSON(obj) {
+    let changed = false;
+    if (Array.isArray(obj)) {
+        for (let i = 0; i < obj.length; i++) {
+            if (processJSON(obj[i])) changed = true;
+        }
+    } else if (obj !== null && typeof obj === 'object') {
+        for (let key in obj) {
+            if (!obj.hasOwnProperty(key)) continue;
+            let val = obj[key];
+            // Nếu key chứa từ khóa thời gian và value là số dương
+            if (typeof val === 'number' && /(?:^|_)(?:sec|second|time|wait|countdown|timer|duration|remaining)(?:$|_)/i.test(key)) {
+                if (val > 0) {
+                    obj[key] = Math.max(0, Math.floor(val / multiplier));
+                    changed = true;
+                }
+            } else if (typeof val === 'object' && val !== null) {
+                if (processJSON(val)) changed = true;
+            }
+        }
     }
+    return changed;
+}
 
-    $done({ body });
+// Thử xử lý JSON
+let modified = false;
+try {
+    let obj = JSON.parse(body);
+    modified = processJSON(obj);
+    if (modified) {
+        $done({ body: JSON.stringify(obj) });
+        return;
+    }
+} catch (e) {}
+
+// Xử lý text: thay thế số giây (ví dụ "20 seconds" → "1 second")
+let newBody = body;
+let changedText = false;
+newBody = newBody.replace(/\b(\d+)\s*(second|sec|s)\b/gi, (match, num, unit) => {
+    let n = parseInt(num, 10);
+    if (n > 0) {
+        let newN = Math.max(1, Math.floor(n / multiplier));
+        changedText = true;
+        return newN + ' ' + unit;
+    }
+    return match;
+});
+// Tương tự với phút, giờ nếu cần
+newBody = newBody.replace(/\b(\d+)\s*(minute|min|m)\b/gi, (match, num, unit) => {
+    let n = parseInt(num, 10);
+    if (n > 0) {
+        let newN = Math.max(1, Math.floor(n / multiplier));
+        changedText = true;
+        return newN + ' ' + unit;
+    }
+    return match;
+});
+
+if (changedText) {
+    $done({ body: newBody });
 } else {
-    // Nếu không có nội dung body, bỏ qua không làm gì cả
     $done({});
 }
