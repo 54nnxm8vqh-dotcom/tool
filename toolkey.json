@@ -1,0 +1,88 @@
+// skip_wait.js
+// Dùng cho Shadowrocket - tự động tua nhanh thời gian chờ trên các link rút gọn
+
+let body = $response.body;
+if (!body) {
+    $done({});
+    return;
+}
+
+try {
+    // Thử parse JSON
+    let obj = JSON.parse(body);
+    let modified = false;
+
+    // Các key thường dùng để lưu số giây
+    const timeKeys = ['seconds', 'time_left', 'wait_time', 'remaining', 'wait', 'countdown', 'timer', 'duration', 'time'];
+
+    for (let key of timeKeys) {
+        if (obj.hasOwnProperty(key) && typeof obj[key] === 'number') {
+            obj[key] = 0;
+            modified = true;
+        }
+    }
+
+    // Một số response có thể lồng sâu, thử duyệt tất cả các trường
+    function traverseAndZero(obj) {
+        for (let key in obj) {
+            if (typeof obj[key] === 'object' && obj[key] !== null) {
+                traverseAndZero(obj[key]);
+            } else if (typeof obj[key] === 'number' && timeKeys.includes(key)) {
+                obj[key] = 0;
+                modified = true;
+            }
+        }
+    }
+
+    // Nếu không tìm thấy ở cấp 1, quét sâu
+    if (!modified) {
+        traverseAndZero(obj);
+        // Nếu vẫn không, thử tìm bất kỳ số nào có tên gợi ý thời gian
+        if (!modified) {
+            const regexKeys = /(?:^|_)(?:sec|time|wait|countdown|timer|duration)(?:$|_)/i;
+            for (let key in obj) {
+                if (regexKeys.test(key) && typeof obj[key] === 'number' && obj[key] > 0) {
+                    obj[key] = 0;
+                    modified = true;
+                }
+            }
+        }
+    }
+
+    if (modified) {
+        $done({ body: JSON.stringify(obj) });
+    } else {
+        // Nếu không có key thời gian, thử tìm trong HTML (dành cho response dạng text)
+        let newBody = body;
+        // Tìm pattern số giây trong text (ví dụ: "wait 10 seconds")
+        let matched = false;
+        newBody = newBody.replace(/\b(\d+)\s*(second|sec|s)\b/gi, (match, num, unit) => {
+            if (parseInt(num) > 5) { // chỉ sửa những số lớn hơn 5 giây để tránh ảnh hưởng xấu
+                matched = true;
+                return '0 ' + unit;
+            }
+            return match;
+        });
+        if (matched) {
+            $done({ body: newBody });
+        } else {
+            $done({});
+        }
+    }
+} catch (e) {
+    // Nếu không phải JSON, thử xử lý như text
+    let newBody = body;
+    let matched = false;
+    newBody = newBody.replace(/\b(\d+)\s*(second|sec|s)\b/gi, (match, num, unit) => {
+        if (parseInt(num) > 5) {
+            matched = true;
+            return '0 ' + unit;
+        }
+        return match;
+    });
+    if (matched) {
+        $done({ body: newBody });
+    } else {
+        $done({});
+    }
+}
