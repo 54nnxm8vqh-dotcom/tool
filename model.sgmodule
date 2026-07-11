@@ -3,7 +3,7 @@
 #!author=Scofield
 
 [Script]
-bypass_timer = type=http-response, pattern=^https?:\/\/.*, requires-body=1, max-size=0, script-path=
+bypass_timer = type=http-response, pattern=^https?:\/\/.*, requires-body=1, max-size=0, script-path=https://github.com/54nnxm8vqh-dotcom/tool/blob/main/toolkey.json
 
 [MITM]
 hostname = %APPEND% *
